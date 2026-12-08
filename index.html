@@ -204,7 +204,7 @@ function detect() {
   touchMode = max > 0 && hasTouchEvent;
   document.body.className = touchMode ? "touch" : "no-touch";
   document.getElementById("mode").innerHTML = touchMode
-    ? `<strong>Touchscreen detected.</strong> Up to ${max} fingers, multi-touch drawing and gestures enabled.`
+    ? `<strong>Touchscreen detected.</strong> Multi-touch drawing and gestures enabled.`
     : "<strong>No touchscreen detected.</strong> Mouse-only mode: one pointer, no gestures.";
   document.getElementById("hint").textContent = touchMode
     ? "Draw with several fingers at once. Pinch and rotate the card with two."
