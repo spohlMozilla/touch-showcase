@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Touch Showcase</title>
+<style>
+  :root {
+    --bg: #0b0d17;
+    --panel: rgba(255, 255, 255, 0.06);
+    --border: rgba(255, 255, 255, 0.12);
+    --text: #eef0ff;
+    --muted: #9aa0c3;
+    --yes: #4ade80;
+    --no: #f87171;
+    --accent: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    overflow: hidden;
+  }
+  #stage {
+    position: fixed;
+    inset: 0;
+    touch-action: none;
+  }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  header {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    right: 16px;
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+    justify-content: space-between;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 14px 18px;
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    pointer-events: auto;
+  }
+  h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: -0.01em; }
+  #mode { margin: 0; color: var(--muted); }
+  #mode strong { color: var(--text); }
+  table { border-collapse: collapse; font-size: 13px; }
+  td { padding: 3px 0; }
+  td:first-child { color: var(--muted); padding-right: 14px; font-family: ui-monospace, Menlo, monospace; }
+  td:last-child { font-weight: 600; text-align: right; }
+  .yes { color: var(--yes); }
+  .no { color: var(--no); }
+  #card {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 340px;
+    height: 220px;
+    border-radius: 24px;
+    background:
+      radial-gradient(circle at 20% 20%, #ff9500 0%, transparent 55%),
+      radial-gradient(circle at 80% 30%, #ff2d55 0%, transparent 50%),
+      radial-gradient(circle at 50% 90%, #5e5ce6 0%, transparent 60%),
+      #1c1c3a;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: 22px;
+    transform-origin: 0 0;
+    z-index: 1;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    transition: box-shadow 0.2s;
+  }
+  #card.active { box-shadow: 0 40px 100px rgba(167, 139, 250, 0.45), inset 0 0 0 2px rgba(255, 255, 255, 0.5); }
+  #card h2 { margin: 0; font-size: 26px; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.4); }
+  #card p { margin: 4px 0 0; color: rgba(255, 255, 255, 0.85); font-size: 13px; }
+  #hint {
+    position: fixed;
+    bottom: 22px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: var(--muted);
+    font-size: 14px;
+    z-index: 2;
+    pointer-events: none;
+    text-align: center;
+  }
+  #count {
+    position: fixed;
+    bottom: 18px;
+    right: 22px;
+    font-size: 54px;
+    font-weight: 800;
+    color: rgba(255, 255, 255, 0.12);
+    z-index: 2;
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
+  }
+  body.no-touch #card { filter: grayscale(1) brightness(0.6); }
+  body.touch .touch-only { display: inline; }
+  .touch-only { display: none; }
+  @media (any-pointer: coarse) {
+    .panel { padding: 18px 22px; }
+    table { font-size: 15px; }
+  }
+</style>
+</head>
+<body class="no-touch">
+<div id="stage"><canvas id="canvas"></canvas></div>
+<header>
+  <div class="panel">
+    <h1>Touch Showcase</h1>
+    <p id="mode"></p>
+  </div>
+  <div class="panel">
+    <table>
+      <tr><td>navigator.maxTouchPoints</td><td id="d-max"></td></tr>
+      <tr><td>'TouchEvent' in window</td><td id="d-te"></td></tr>
+      <tr><td>(any-pointer: coarse)</td><td id="d-anycoarse"></td></tr>
+      <tr><td>(pointer: coarse)</td><td id="d-coarse"></td></tr>
+      <tr><td>(any-hover: hover)</td><td id="d-hover"></td></tr>
+      <tr><td>last input</td><td id="d-input">none</td></tr>
+    </table>
+  </div>
+</header>
+<div id="card">
+  <h2>Pinch, rotate, drag</h2>
+  <p>Use two fingers on this card<span class="touch-only">, and draw with all ten around it</span>.</p>
+</div>
+<div id="hint"></div>
+<div id="count">0</div>
+
+<script>
+"use strict";
+
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const card = document.getElementById("card");
+let dpr = 1;
+
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  canvas.width = innerWidth * dpr;
+  canvas.height = innerHeight * dpr;
+}
+addEventListener("resize", resize);
+resize();
+
+// Detection.
+const queries = {
+  anyCoarse: matchMedia("(any-pointer: coarse)"),
+  coarse: matchMedia("(pointer: coarse)"),
+  hover: matchMedia("(any-hover: hover)"),
+};
+let touchMode = false;
+
+function yesNo(id, value, text) {
+  const el = document.getElementById(id);
+  el.textContent = text ?? (value ? "yes" : "no");
+  el.className = value ? "yes" : "no";
+}
+
+function detect() {
+  const max = navigator.maxTouchPoints;
+  const hasTouchEvent = "TouchEvent" in window;
+  yesNo("d-max", max > 0, String(max));
+  yesNo("d-te", hasTouchEvent);
+  yesNo("d-anycoarse", queries.anyCoarse.matches);
+  yesNo("d-coarse", queries.coarse.matches);
+  yesNo("d-hover", queries.hover.matches);
+  touchMode = max > 0 && hasTouchEvent;
+  document.body.className = touchMode ? "touch" : "no-touch";
+  document.getElementById("mode").innerHTML = touchMode
+    ? `<strong>Touchscreen detected.</strong> Up to ${max} fingers, multi-touch drawing and gestures enabled.`
+    : "<strong>No touchscreen detected.</strong> Mouse-only mode: one pointer, no gestures.";
+  document.getElementById("hint").textContent = touchMode
+    ? "Draw with several fingers at once. Pinch and rotate the card with two."
+    : "This page only turns on multi-touch when the browser reports a touchscreen.";
+}
+for (const q of Object.values(queries)) {
+  q.addEventListener("change", detect);
+}
+detect();
+
+// Drawing: one glowing trail per finger, plus particle bursts.
+const strokes = new Map();
+const particles = [];
+const ripples = [];
+let hueSeed = Math.random() * 360;
+
+function startStroke(id, x, y) {
+  hueSeed = (hueSeed + 67) % 360;
+  strokes.set(id, { hue: hueSeed, points: [{ x, y, t: performance.now() }], x, y });
+  ripples.push({ x, y, r: 0, hue: hueSeed, life: 1 });
+  for (let i = 0; i < 24; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const s = 1 + Math.random() * 5;
+    particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, hue: hueSeed });
+  }
+}
+function moveStroke(id, x, y) {
+  const s = strokes.get(id);
+  if (!s) {
+    return;
+  }
+  s.points.push({ x, y, t: performance.now() });
+  s.x = x;
+  s.y = y;
+  if (Math.random() < 0.5) {
+    particles.push({ x, y, vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, life: 0.7, hue: s.hue });
+  }
+}
+function endStroke(id) {
+  const s = strokes.get(id);
+  if (s) {
+    s.ended = performance.now();
+  }
+}
+
+function frame(now) {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "rgba(11, 13, 23, 0.22)";
+  ctx.fillRect(0, 0, innerWidth, innerHeight);
+  ctx.globalCompositeOperation = "lighter";
+
+  for (const [id, s] of strokes) {
+    const pts = s.points.filter(p => now - p.t < 1400);
+    s.points = pts;
+    if (s.ended && !pts.length) {
+      strokes.delete(id);
+      continue;
+    }
+    for (let i = 1; i < pts.length; i++) {
+      const age = (now - pts[i].t) / 1400;
+      ctx.strokeStyle = `hsla(${s.hue + i}, 100%, 62%, ${1 - age})`;
+      ctx.lineWidth = 18 * (1 - age) + 2;
+      ctx.lineCap = "round";
+      ctx.shadowColor = `hsl(${s.hue}, 100%, 60%)`;
+      ctx.shadowBlur = 24;
+      ctx.beginPath();
+      ctx.moveTo(pts[i - 1].x, pts[i - 1].y);
+      ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.stroke();
+    }
+    if (!s.ended) {
+      ctx.shadowBlur = 40;
+      ctx.fillStyle = `hsla(${s.hue}, 100%, 70%, 0.9)`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 30, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.shadowBlur = 0;
+
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const r = ripples[i];
+    r.r += 6;
+    r.life -= 0.025;
+    if (r.life <= 0) {
+      ripples.splice(i, 1);
+      continue;
+    }
+    ctx.strokeStyle = `hsla(${r.hue}, 100%, 65%, ${r.life})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vx *= 0.96;
+    p.vy *= 0.96;
+    p.life -= 0.02;
+    if (p.life <= 0) {
+      particles.splice(i, 1);
+      continue;
+    }
+    ctx.fillStyle = `hsla(${p.hue}, 100%, 65%, ${p.life})`;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 3 * p.life + 1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalCompositeOperation = "source-over";
+
+  // Finger labels.
+  ctx.font = "600 13px -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  let n = 1;
+  for (const s of strokes.values()) {
+    if (!s.ended) {
+      ctx.fillStyle = "#0b0d17";
+      ctx.fillText(String(n++), s.x, s.y + 5);
+    }
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Card transform from two touches.
+const cardState = { x: 0, y: 0, scale: 1, angle: 0 };
+function placeCard() {
+  card.style.transform =
+    `translate(${cardState.x}px, ${cardState.y}px) rotate(${cardState.angle}rad) scale(${cardState.scale})`;
+}
+cardState.x = innerWidth / 2 - 170;
+cardState.y = innerHeight / 2 - 110;
+placeCard();
+
+let gesture = null;
+function cardTouches(touchList) {
+  return [...touchList].filter(t => card.contains(document.elementFromPoint(t.clientX, t.clientY)) || gesture?.ids.includes(t.identifier));
+}
+function gestureFrom(a, b) {
+  return {
+    cx: (a.clientX + b.clientX) / 2,
+    cy: (a.clientY + b.clientY) / 2,
+    dist: Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY),
+    angle: Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX),
+  };
+}
+
+function updateCount(e) {
+  document.getElementById("count").textContent = e.touches.length;
+}
+
+function onTouchStart(e) {
+  e.preventDefault();
+  document.getElementById("d-input").textContent = "touch";
+  updateCount(e);
+  const onCard = cardTouches(e.touches);
+  if (onCard.length >= 2 && !gesture) {
+    const [a, b] = onCard;
+    gesture = { ids: [a.identifier, b.identifier], start: gestureFrom(a, b), state: { ...cardState } };
+    card.classList.add("active");
+  }
+  for (const t of e.changedTouches) {
+    if (!gesture?.ids.includes(t.identifier)) {
+      startStroke(t.identifier, t.clientX, t.clientY);
+    }
+  }
+}
+function onTouchMove(e) {
+  e.preventDefault();
+  if (gesture) {
+    const a = [...e.touches].find(t => t.identifier === gesture.ids[0]);
+    const b = [...e.touches].find(t => t.identifier === gesture.ids[1]);
+    if (a && b) {
+      const now = gestureFrom(a, b);
+      const st = gesture.state;
+      const scale = Math.min(4, Math.max(0.3, st.scale * now.dist / gesture.start.dist));
+      const angle = st.angle + now.angle - gesture.start.angle;
+      // Keep the point under the fingers' midpoint fixed on the card.
+      const k = scale / st.scale;
+      const rot = angle - st.angle;
+      const dx = gesture.start.cx - st.x;
+      const dy = gesture.start.cy - st.y;
+      const rx = (dx * Math.cos(rot) - dy * Math.sin(rot)) * k;
+      const ry = (dx * Math.sin(rot) + dy * Math.cos(rot)) * k;
+      cardState.x = now.cx - rx;
+      cardState.y = now.cy - ry;
+      cardState.scale = scale;
+      cardState.angle = angle;
+      placeCard();
+    }
+  }
+  for (const t of e.changedTouches) {
+    moveStroke(t.identifier, t.clientX, t.clientY);
+  }
+}
+function onTouchEnd(e) {
+  e.preventDefault();
+  updateCount(e);
+  for (const t of e.changedTouches) {
+    endStroke(t.identifier);
+    if (gesture?.ids.includes(t.identifier)) {
+      gesture = null;
+      card.classList.remove("active");
+    }
+  }
+}
+
+if ("TouchEvent" in window) {
+  for (const target of [canvas.parentNode, card]) {
+    target.addEventListener("touchstart", onTouchStart, { passive: false });
+    target.addEventListener("touchmove", onTouchMove, { passive: false });
+    target.addEventListener("touchend", onTouchEnd, { passive: false });
+    target.addEventListener("touchcancel", onTouchEnd, { passive: false });
+  }
+}
+
+// Mouse fallback: a single trail, no gestures.
+let mouseDown = false;
+canvas.parentNode.addEventListener("pointerdown", e => {
+  if (e.pointerType !== "mouse") {
+    return;
+  }
+  document.getElementById("d-input").textContent = "mouse";
+  mouseDown = true;
+  startStroke("mouse", e.clientX, e.clientY);
+});
+addEventListener("pointermove", e => {
+  if (mouseDown && e.pointerType === "mouse") {
+    moveStroke("mouse", e.clientX, e.clientY);
+  }
+});
+addEventListener("pointerup", e => {
+  if (e.pointerType === "mouse") {
+    mouseDown = false;
+    endStroke("mouse");
+  }
+});
+</script>
+</body>
+</html>
