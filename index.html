@@ -118,6 +118,15 @@
     z-index: 2;
     pointer-events: none;
   }
+  #credit {
+    position: fixed;
+    bottom: 22px;
+    left: 22px;
+    font-size: 13px;
+    color: var(--muted);
+    z-index: 2;
+    pointer-events: none;
+  }
   body.no-touch #card { filter: grayscale(1) brightness(0.6); }
   body.touch .touch-only { display: inline; }
   .touch-only { display: none; }
@@ -152,6 +161,7 @@
 <div id="hint"></div>
 <div id="count">0</div>
 <div id="peak">peak 0</div>
+<footer id="credit">Built by Stephen Pohl</footer>
 
 <script>
 "use strict";
