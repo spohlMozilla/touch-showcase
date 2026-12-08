@@ -109,6 +109,15 @@
     pointer-events: none;
     font-variant-numeric: tabular-nums;
   }
+  #peak {
+    position: fixed;
+    bottom: 80px;
+    right: 24px;
+    font-size: 14px;
+    color: var(--muted);
+    z-index: 2;
+    pointer-events: none;
+  }
   body.no-touch #card { filter: grayscale(1) brightness(0.6); }
   body.touch .touch-only { display: inline; }
   .touch-only { display: none; }
@@ -142,6 +151,7 @@
 </div>
 <div id="hint"></div>
 <div id="count">0</div>
+<div id="peak">peak 0</div>
 
 <script>
 "use strict";
@@ -196,6 +206,7 @@ for (const q of Object.values(queries)) {
 detect();
 
 // Drawing: one glowing trail per finger, plus particle bursts.
+const AGE_GROUPS = 24;
 const strokes = new Map();
 const particles = [];
 const ripples = [];
@@ -243,17 +254,35 @@ function frame(now) {
       strokes.delete(id);
       continue;
     }
+    // Segments of similar age share one stroke, so the glow is drawn per
+    // group instead of per segment. Neighboring segments go into separate
+    // paths so their overlapping round caps still add up under "lighter".
+    const groups = [];
     for (let i = 1; i < pts.length; i++) {
       const age = (now - pts[i].t) / 1400;
-      ctx.strokeStyle = `hsla(${s.hue + i}, 100%, 62%, ${1 - age})`;
+      const g = Math.min(AGE_GROUPS - 1, Math.floor(age * AGE_GROUPS));
+      const key = g * 2 + (i % 2);
+      let group = groups[key];
+      if (!group) {
+        group = groups[key] = { path: new Path2D(), age: 0, index: 0, n: 0 };
+      }
+      group.path.moveTo(pts[i - 1].x, pts[i - 1].y);
+      group.path.lineTo(pts[i].x, pts[i].y);
+      group.age += age;
+      group.index += i;
+      group.n++;
+    }
+    ctx.lineCap = "round";
+    ctx.shadowColor = `hsl(${s.hue}, 100%, 60%)`;
+    ctx.shadowBlur = 24;
+    for (const group of groups) {
+      if (!group) {
+        continue;
+      }
+      const age = group.age / group.n;
+      ctx.strokeStyle = `hsla(${s.hue + group.index / group.n}, 100%, 62%, ${1 - age})`;
       ctx.lineWidth = 18 * (1 - age) + 2;
-      ctx.lineCap = "round";
-      ctx.shadowColor = `hsl(${s.hue}, 100%, 60%)`;
-      ctx.shadowBlur = 24;
-      ctx.beginPath();
-      ctx.moveTo(pts[i - 1].x, pts[i - 1].y);
-      ctx.lineTo(pts[i].x, pts[i].y);
-      ctx.stroke();
+      ctx.stroke(group.path);
     }
     if (!s.ended) {
       ctx.shadowBlur = 40;
@@ -335,8 +364,13 @@ function gestureFrom(a, b) {
   };
 }
 
+let peak = 0;
 function updateCount(e) {
   document.getElementById("count").textContent = e.touches.length;
+  if (e.touches.length > peak) {
+    peak = e.touches.length;
+    document.getElementById("peak").textContent = `peak ${peak}`;
+  }
 }
 
 function onTouchStart(e) {
